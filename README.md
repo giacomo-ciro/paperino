@@ -26,7 +26,7 @@ Your chosen agent delivers precise filtering tailored to your exact research pro
 Scanning the results then takes just 5-10 minutes, and you stay up to date with the latest research.
 
 <p align="center">
-  <img src="public/paperino.gif" alt="Paperino fetches 10 arXiv papers and uses Codex to rank them in an HTML digest" width="100%">
+  <img src="public/paperino.gif" alt="Paperino fetches 500 arXiv papers, scores them with Jev, and shows the ranked digest" width="100%">
 </p>
 
 ## Getting Started
@@ -43,7 +43,7 @@ Set it up:
 paperino --configure    # walks you through setup with a few questions
 ```
 
-**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in, or a [TypeSafe](https://typesafe.ai) API key for Jev.
+**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in (≈10–15 min to score 500 papers), or a [TypeSafe](https://typesafe.ai) API key for Jev (under 2 s to score 500 papers in the best case).
 
 ## Usage
 
