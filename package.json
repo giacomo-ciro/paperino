@@ -22,6 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@inquirer/core": "^10.3.2",
     "@inquirer/select": "^4.4.2",
     "@typesafe-ai/sdk": "^0.7.0",
     "cli-spinners": "^3.4.0",
@@ -33,6 +34,7 @@
     "smol-toml": "^1.3.1"
   },
   "devDependencies": {
+    "@inquirer/testing": "^2.1.53",
     "@types/node": "^26.1.1",
     "@types/nodemailer": "^8.0.1",
     "tsdown": "^0.22.9",

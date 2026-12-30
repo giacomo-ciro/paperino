@@ -6,8 +6,10 @@ import select from "@inquirer/select";
 import pc from "picocolors";
 import { parse } from "smol-toml";
 import { ARXIV_CATEGORY_CODES } from "./arxiv-categories.js";
+import { categoryPrompt } from "./category-prompt.js";
 import { AGENT_MODELS, AGENT_PROVIDERS, CONFIG_PATH, detectClaudeBinary, detectCodexBinary } from "./config.js";
 import { sendTestEmail } from "./email.js";
+import { rowPrompt } from "./row-prompt.js";
 import {
   buildJob,
   managedTime,
@@ -36,18 +38,15 @@ const COMMON_CATEGORIES: { code: string; name: string }[] = [
 ];
 
 const CATEGORY_ERROR =
-  "not a real arXiv category — see the list above, or the full taxonomy at https://arxiv.org/category_taxonomy";
+  "not a real arXiv category — see the full taxonomy at https://arxiv.org/category_taxonomy";
 
 /** Validator returns an error string if invalid, or null if the value is OK. */
 type Validator = (value: string) => string | null;
 
-/** Checks every comma-separated code against the real taxonomy. */
-function validateCategories(raw: string): string | null {
-  const cats = raw.split(",").map((s) => s.trim()).filter(Boolean);
-  if (cats.length === 0) return CATEGORY_ERROR;
-  const bad = cats.filter((c) => !ARXIV_CATEGORY_CODES.has(c));
-  if (bad.length > 0) return CATEGORY_ERROR;
-  return null;
+/** Checks every code against the real taxonomy. */
+function validateCategories(codes: string[]): string | null {
+  if (codes.length === 0) return "required — pick at least one category";
+  return codes.every((code) => ARXIV_CATEGORY_CODES.has(code)) ? null : CATEGORY_ERROR;
 }
 
 /**
@@ -233,16 +232,22 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     }
   }
 
-  async function askChoice<T extends string>(question: string, choices: T[], fallback: T): Promise<T> {
+  async function askMenu<T>(menu: () => Promise<T>): Promise<T> {
     rl.close(); // two prompts can't read the keyboard at once
-    const value = await select({
-      message: pc.dim(question),
-      choices: choices.map((choice) => ({ value: choice })),
-      default: fallback,
-      theme: { prefix: pc.cyan("›") },
-    });
+    const value = await menu();
     rl = openPrompt();
     return value;
+  }
+
+  function askChoice<T extends string>(question: string, choices: T[], fallback: T): Promise<T> {
+    return askMenu(() =>
+      select({
+        message: pc.dim(question),
+        choices: choices.map((choice) => ({ value: choice })),
+        default: fallback,
+        theme: { prefix: pc.cyan("›") },
+      }),
+    );
   }
 
   async function askYesNo(question: string, fallback: boolean): Promise<boolean> {
@@ -281,15 +286,17 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   // ---- Step 2: arXiv categories ----
   heading(2, "Which arXiv categories should paperino fetch from?");
-  say(pc.dim("One is enough to start. Comma-separated for more than one."));
+  say(pc.dim("One is enough to start."));
   say(pc.dim("Full taxonomy: https://arxiv.org/category_taxonomy"));
   say("");
-  for (const cat of COMMON_CATEGORIES) {
-    say(`  ${cat.code.padEnd(8)} ${pc.dim(`(${cat.name})`)}`);
-  }
-  say("");
-  const arxivCatRaw = await ask("Category codes (comma-separated)", initial.arxivCat.join(", "), validateCategories);
-  const arxivCat = arxivCatRaw.split(",").map((s) => s.trim()).filter(Boolean);
+  const arxivCat = await askMenu(() =>
+    categoryPrompt({
+      message: pc.dim("Categories"),
+      choices: COMMON_CATEGORIES,
+      selected: initial.arxivCat,
+      validate: validateCategories,
+    }),
+  );
 
   // ---- Step 3: output directory ----
   heading(3, "Where should the digests go?");
@@ -300,7 +307,9 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   // ---- Step 4: agent and models ----
   heading(4, "Agent and models");
-  const agent = await askChoice("Agent", AGENT_PROVIDERS, initial.agent);
+  const agent = await askMenu(() =>
+    rowPrompt({ message: pc.dim("Agent"), choices: AGENT_PROVIDERS, fallback: initial.agent }),
+  ) as AgentProvider;
   const minScore = minScoreFor(agent, initial.agent, initial.minScore);
   let typesafeApiKey = initial.typesafeApiKey;
   let { jevCallSize, coarseModel, fineModel, coarseCallSize, fineCallSize } = initial;
