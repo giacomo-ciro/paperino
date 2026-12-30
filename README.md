@@ -36,6 +36,7 @@ Install it globally:
 ```
 npm install -g @giacomo-ciro/paperino
 ```
+To try the latest build from `main`, install `@giacomo-ciro/paperino@next` instead.
 
 Set it up:
 ```
