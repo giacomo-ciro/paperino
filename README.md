@@ -5,6 +5,7 @@
   <a href="https://www.npmjs.com/package/@giacomo-ciro/paperino"><img src="https://img.shields.io/badge/npm-%40giacomo--ciro%2Fpaperino-cb3837" alt="npm package"></a>
   <a href="https://claude.com/claude-code"><img src="https://img.shields.io/badge/agent-Claude_Code-D97757" alt="Claude Code"></a>
   <a href="https://openai.com/codex"><img src="https://img.shields.io/badge/agent-Codex-412991" alt="Codex"></a>
+  <a href="https://typesafe.ai"><img src="https://img.shields.io/badge/agent-Jev-2563EB" alt="Jev"></a>
 </p>
 
 > Every new arXiv paper, every day, filtered by your agent down to what's actually worth your time.
@@ -20,7 +21,7 @@ Of those, <40 look relevant from the title, and <5 are actually worth reading af
 
 Existing tools based on similarity search or embeddings (Scholar Inbox, arXiv Sanity, etc.) aren't precise enough.
 
-Your chosen agent delivers precise filtering tailored to your exact research project, running fresh every day. Paperino supports both Claude Code and Codex.
+Your chosen agent delivers precise filtering tailored to your exact research project, running fresh every day. Paperino supports Claude Code, Codex and Jev.
 
 Scanning the results then takes just 5-10 minutes, and you stay up to date with the latest research.
 
@@ -41,7 +42,7 @@ Set it up:
 paperino --configure    # walks you through setup with a few questions
 ```
 
-**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in.
+**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in, or a [TypeSafe](https://typesafe.ai) API key for Jev.
 
 ## Usage
 
@@ -67,21 +68,9 @@ paperino --max-papers 50                 # cap each announcement at 50 papers (m
 paperino --quiet                         # run non-interactively and only print the digest path — what a cron job wants
 ```
 
-Or, as I do, run every weekday at 9:30 AM. Open the crontab:
-```bash
-crontab -e
-```
-and add:
-```bash
-# minute 30, hour 9, Mon-Fri
-30 9 * * 1-5 paperino --quiet --email
-```
-Cron runs with a minimal `PATH` and won't see your shell's setup, so `paperino` may not resolve. Run `which paperino` and use the full path instead. If your Node is managed by a version manager like nvm, cron also needs to find `node` — get both directories with `dirname "$(which node)"` and `dirname "$(which paperino)"`, then set them above the schedule:
-```bash
-PATH=/home/you/.nvm/versions/node/v24.15.0/bin:/home/you/.npm-global/bin:/usr/bin:/bin
-30 9 * * 1-5 paperino --quiet --email
-```
-> **Note:** arXiv announces new submissions at 20:00 ET on Sun/Mon/Tue/Wed/Thu. Running at 9:30 AM CET (3:30 ET) ensures the run always lands after the prior evening's announcement, catching all five announcements without needing to run on weekends.
+Or let it run on its own: the last step of `paperino --configure` schedules a run after each arXiv announcement, at the time you choose, and emails the digest if email is configured. Answer no there to remove it.
+
+It uses cron, so a run is skipped if your machine is off or asleep: catch up with `paperino --last 2`. Rerun `paperino --configure` after changing time zone, upgrading Node, or updating a pnpm-installed paperino.
 
 ## How It Works
 
@@ -93,12 +82,14 @@ Paperino is minimal, built to work efficiently. It follows a 3-step process:
 2. **Coarse filtering:** Your configured agent receives your research context and a batch of titles per call (default 20), and outputs a binary relevant/not-relevant judgment. This step is kept coarse: papers are marked as potentially relevant when the agent is unsure.
 3. **Fine filtering:** The agent receives a smaller batch of title+abstract pairs per call and scores each paper on a scale of 1-10. Papers scoring above 6 get a full summary in the HTML digest; the rest get a one-line mention.
 
+With Jev, a single scoring pass over title and abstract replaces steps 2 and 3. Its digests have no written summaries, and the threshold defaults to 5 because Jev scores lower.
+
 All aforementioned parameters are configurable (what model to use, papers per call, max papers, threshold score etc.):
 ```
 paperino --configure
 ```
 
-The setup wizard lets you choose Claude Code or Codex and configure a model for each pass. Existing configurations continue to use Claude Code unless you select Codex.
+The setup wizard lets you choose Claude Code, Codex or Jev; for the first two, you also configure a model for each pass. Existing configurations continue to use Claude Code unless you select another agent.
 
 ## Acknowledgments
 This tool was initially inspired by [AlessandroMorosini/arxiv-digest](https://github.com/AlessandroMorosini/arxiv-digest). Code-wise, I took inspiration from [kunchenguid/gnhf](https://github.com/kunchenguid/gnhf).

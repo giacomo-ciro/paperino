@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
-import { emailSettingsChanged, patchConfigureAnswers } from "./configure.js";
+import { emailSettingsChanged, minScoreFor, patchConfigureAnswers } from "./configure.js";
 
 const templatePath = new URL("./bootstrap-config.toml", import.meta.url);
 
@@ -29,6 +29,8 @@ describe("patchConfigureAnswers", () => {
       coarseCallSize: 30,
       fineCallSize: 6,
       maxWorkers: 4,
+      typesafeApiKey: "",
+      minScore: 9,
       senderAddress: "",
       recipientAddress: "",
       appPassword: "",
@@ -56,6 +58,41 @@ describe("patchConfigureAnswers", () => {
     expect(patched).toMatch(/ARXIV_CAT = \[\s*"cs\.CV"\s*\] # categories chosen for this project/);
     expect(patched).toContain('CACHE_DIR = "/tmp/paperino-cache"');
     expect(patched).toContain("Custom coarse prompt: {research_interests} {papers}");
+  });
+
+  it("writes the jev agent and API key", () => {
+    const patched = patchConfigureAnswers(readFileSync(templatePath, "utf-8"), {
+      agent: "jev",
+      typesafeApiKey: "ts-key",
+      minScore: 5,
+      researchInterests: "point-cloud reconstruction",
+      arxivCat: ["cs.CV"],
+      outDir: "/tmp/digests",
+      coarseModel: "haiku",
+      fineModel: "sonnet",
+      coarseCallSize: 20,
+      fineCallSize: 5,
+      maxWorkers: 10,
+      senderAddress: "",
+      recipientAddress: "",
+      appPassword: "",
+    });
+    const config = parse(patched) as Record<string, unknown>;
+
+    expect(config.RUNTIME).toMatchObject({ AGENT: "jev", TYPESAFE_API_KEY: "ts-key" });
+  });
+});
+
+describe("minScoreFor", () => {
+  it("follows the agent's default when switching agents", () => {
+    expect(minScoreFor("jev", "claude", 6)).toBe(5);
+    expect(minScoreFor("codex", "jev", 5)).toBe(6);
+  });
+
+  it("keeps a custom score, and any score when the agent stays the same", () => {
+    expect(minScoreFor("jev", "claude", 8)).toBe(8);
+    expect(minScoreFor("jev", "jev", 6)).toBe(6);
+    expect(minScoreFor("claude", "claude", 5)).toBe(5);
   });
 });
 

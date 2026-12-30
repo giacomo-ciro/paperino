@@ -52,6 +52,10 @@ CALL_SIZE = 5
 PROMPT = "prompt with {research_interests} and {papers}"
 `;
 
+const JEV_TOML = VALID_TOML
+  .replace('AGENT = "claude"', 'AGENT = "jev"\nTYPESAFE_API_KEY = "ts-key"')
+  .replaceAll(`"${BINARY}"`, '"/gone/binary"');
+
 describe("loadConfig", () => {
   it("maps UPPER_SNAKE_CASE keys to camelCase Config fields", () => {
     writeFileSync(configPath, VALID_TOML, "utf-8");
@@ -406,11 +410,21 @@ APP_PASSWORD = "abcdefghijklmnop"
     expect(() => loadConfig(configPath)).toThrow(/STAGES\.COARSE\.CALL_SIZE/);
   });
 
+  it("loads jev without a CLI binary, ignoring stage models", () => {
+    writeFileSync(configPath, JEV_TOML, "utf-8");
+    expect(loadConfig(configPath)).toMatchObject({ agent: "jev", typesafeApiKey: "ts-key" });
+  });
+
+  it("requires an API key for jev", () => {
+    writeFileSync(configPath, JEV_TOML.replace('"ts-key"', '""'), "utf-8");
+    expect(() => loadConfig(configPath)).toThrow('"RUNTIME.TYPESAFE_API_KEY" is empty');
+  });
+
 });
 
 describe("ensureConfig", () => {
   it("does not rewrite an already complete config", () => {
-    const complete = VALID_TOML.replace(
+    const complete = VALID_TOML.replace('AGENT = "claude"', 'AGENT = "claude"\nTYPESAFE_API_KEY = ""').replace(
       "[STAGES.COARSE]",
       `[EMAIL]
 SENDER_ADDRESS = ""

@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { performance } from "node:perf_hooks";
 import cliSpinners from "cli-spinners";
 import pc from "picocolors";
+import { JEV_MODEL } from "./jev.js";
 import { formatRuntime } from "./runtime.js";
 import type { Config } from "./types.js";
 import type { ArxivAnnouncement } from "./window.js";
@@ -136,18 +137,22 @@ export async function confirmRun(
   lines.push(summaryLine("Max papers/announcement", maxProcessed));
   if (!onlyFetch) {
     lines.push(summaryLine("Agent", cfg.agent));
-    lines.push(
-      summaryLine(
-        "Coarse model",
-        `${cfg.coarse.model} (${cfg.coarse.callSize} papers per call, ${cfg.coarse.maxWorkers} concurrent calls at most)`,
-      ),
-    );
-    lines.push(
-      summaryLine(
-        "Fine model",
-        `${cfg.fine.model} (${cfg.fine.callSize} papers per call, ${cfg.fine.maxWorkers} concurrent calls at most)`,
-      ),
-    );
+    if (cfg.agent === "jev") {
+      lines.push(summaryLine("Model", `${JEV_MODEL} (1 paper per call, ${cfg.coarse.maxWorkers} concurrent calls at most)`));
+    } else {
+      lines.push(
+        summaryLine(
+          "Coarse model",
+          `${cfg.coarse.model} (${cfg.coarse.callSize} papers per call, ${cfg.coarse.maxWorkers} concurrent calls at most)`,
+        ),
+      );
+      lines.push(
+        summaryLine(
+          "Fine model",
+          `${cfg.fine.model} (${cfg.fine.callSize} papers per call, ${cfg.fine.maxWorkers} concurrent calls at most)`,
+        ),
+      );
+    }
   }
   if (force) {
     lines.push("");

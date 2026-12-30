@@ -5,8 +5,17 @@ import { createInterface } from "node:readline/promises";
 import pc from "picocolors";
 import { parse } from "smol-toml";
 import { ARXIV_CATEGORY_CODES } from "./arxiv-categories.js";
-import { AGENT_MODELS, CONFIG_PATH, detectClaudeBinary, detectCodexBinary } from "./config.js";
+import { AGENT_MODELS, AGENT_PROVIDERS, CONFIG_PATH, detectClaudeBinary, detectCodexBinary } from "./config.js";
 import { sendTestEmail } from "./email.js";
+import {
+  buildJob,
+  managedTime,
+  readCrontab,
+  scheduleDays,
+  unmanagedJobs,
+  updateCrontab,
+  writeCrontab,
+} from "./schedule.js";
 import { checkWritableDir } from "./store.js";
 import { patchTomlValue, removeTomlValue } from "./toml.js";
 import type { AgentProvider } from "./types.js";
@@ -14,6 +23,7 @@ import type { AgentProvider } from "./types.js";
 const TOTAL_STEPS = 7;
 const EMAIL_ADDRESS_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUMMARY_LABEL_WIDTH = 20;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const COMMON_CATEGORIES: { code: string; name: string }[] = [
   { code: "cs.CV", name: "Computer Vision" },
@@ -63,6 +73,10 @@ function validateAppPassword(value: string): string | null {
     : "must be a 16-character Google app password";
 }
 
+function validateTime(value: string): string | null {
+  return /^([01]?\d|2[0-3]):[0-5]\d$/.test(value) ? null : "must be a 24-hour time, like 09:30";
+}
+
 /** Positive-integer validator, optionally bounded. */
 function positiveInteger(label: string, opts: { min?: number; max?: number } = {}): Validator {
   return (value: string) => {
@@ -88,6 +102,8 @@ function heading(step: number, text: string): void {
 
 interface Answers {
   agent: AgentProvider;
+  typesafeApiKey: string;
+  minScore: number;
   researchInterests: string;
   arxivCat: string[];
   outDir: string;
@@ -124,8 +140,10 @@ function stringArrayValue(table: TomlTable, name: string, fallback: string[]): s
 export function patchConfigureAnswers(source: string, answers: Answers): string {
   const replacements: Array<[string, string, string | number | string[]]> = [
     ["RUNTIME", "AGENT", answers.agent],
+    ["RUNTIME", "TYPESAFE_API_KEY", answers.typesafeApiKey],
     ["RESEARCH", "ARXIV_CAT", answers.arxivCat],
     ["RESEARCH", "RESEARCH_INTERESTS", answers.researchInterests],
+    ["RESEARCH", "MIN_SCORE", answers.minScore],
     ["OUTPUT", "OUT_DIR", answers.outDir],
     ["STAGES.COARSE", "MODEL", answers.coarseModel],
     ["STAGES.COARSE", "CALL_SIZE", answers.coarseCallSize],
@@ -138,6 +156,14 @@ export function patchConfigureAnswers(source: string, answers: Answers): string 
   ];
   const patched = replacements.reduce((current, [table, key, value]) => patchTomlValue(current, table, key, value), source);
   return removeTomlValue(removeTomlValue(patched, "STAGES.COARSE", "MAX_WORKERS"), "STAGES.FINE", "MAX_WORKERS");
+}
+
+/** Jev scores lower than Claude and Codex, so it needs a lower threshold. */
+const DEFAULT_MIN_SCORE: Record<AgentProvider, number> = { claude: 6, codex: 6, jev: 5 };
+
+/** Switching agents moves an untouched MIN_SCORE to the new agent's default; a custom one stays. */
+export function minScoreFor(agent: AgentProvider, previousAgent: AgentProvider, minScore: number): number {
+  return agent !== previousAgent && minScore === DEFAULT_MIN_SCORE[previousAgent] ? DEFAULT_MIN_SCORE[agent] : minScore;
 }
 
 export function emailSettingsChanged(previous: Pick<Answers, "senderAddress" | "recipientAddress" | "appPassword">, next: Pick<Answers, "senderAddress" | "recipientAddress" | "appPassword">): boolean {
@@ -168,10 +194,11 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   const templateEmail = tableValue(template, "EMAIL");
   const runtime = tableValue(config, "RUNTIME");
   const templateRuntime = tableValue(template, "RUNTIME");
+  const storedAgent = stringValue(runtime, "AGENT", stringValue(templateRuntime, "AGENT", "claude"));
   const initial = {
-    agent: stringValue(runtime, "AGENT", stringValue(templateRuntime, "AGENT", "claude")) === "codex"
-      ? "codex" as const
-      : "claude" as const,
+    agent: AGENT_PROVIDERS.find((provider) => provider === storedAgent) ?? "claude",
+    typesafeApiKey: stringValue(runtime, "TYPESAFE_API_KEY", ""),
+    minScore: numberValue(research, "MIN_SCORE", numberValue(templateResearch, "MIN_SCORE", 6)),
     researchInterests: stringValue(research, "RESEARCH_INTERESTS", stringValue(templateResearch, "RESEARCH_INTERESTS", "")),
     arxivCat: stringArrayValue(research, "ARXIV_CAT", stringArrayValue(templateResearch, "ARXIV_CAT", [])),
     outDir: stringValue(output, "OUT_DIR", stringValue(templateOutput, "OUT_DIR", "~/paperino/digests")),
@@ -210,6 +237,17 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
       const value = answer === "" ? fallback : answer;
       if (choices.includes(value)) return value;
       say(pc.yellow(`  must be one of: ${choices.join(", ")}`));
+    }
+  }
+
+  async function askYesNo(question: string, fallback: boolean): Promise<boolean> {
+    const hint = fallback ? "(Y/n)" : "(y/N)";
+    for (;;) {
+      const answer = (await rl.question(`${pc.cyan("›")} ${pc.dim(`${question} ${hint}`)} `)).trim().toLowerCase();
+      if (answer === "") return fallback;
+      if (answer === "y" || answer === "yes") return true;
+      if (answer === "n" || answer === "no") return false;
+      say(pc.yellow("  answer y or n"));
     }
   }
 
@@ -257,48 +295,62 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   // ---- Step 4: agent and models ----
   heading(4, "Agent and models");
-  say(pc.dim("Coarse pass screens every paper by title alone (cheap/fast model)."));
-  say(pc.dim("Fine pass scores only what survives, reading title + abstract (stronger model)."));
-  say("");
-  const agent = await askChoice("Agent", ["claude", "codex"], initial.agent) as AgentProvider;
-  const models = AGENT_MODELS[agent];
-  const [defaultCoarse, defaultFine] =
-    agent === "codex" ? ["gpt-5.6-luna", "gpt-5.6-terra"] : ["haiku", "sonnet"];
-  // The stored model belongs to whichever provider was configured before, so it can only
-  // stay the default while it's still a valid choice for the one just picked.
-  const coarseFallback = models.includes(initial.coarseModel) ? initial.coarseModel : defaultCoarse;
-  const fineFallback = models.includes(initial.fineModel) ? initial.fineModel : defaultFine;
-  const coarseModel = await askChoice("Coarse model", models, coarseFallback);
-  const fineModel = await askChoice("Fine model", models, fineFallback);
+  const agent = await askChoice("Agent", AGENT_PROVIDERS, initial.agent) as AgentProvider;
+  const minScore = minScoreFor(agent, initial.agent, initial.minScore);
+  let typesafeApiKey = initial.typesafeApiKey;
+  let { coarseModel, fineModel, coarseCallSize, fineCallSize } = initial;
+  if (agent === "jev") {
+    say("");
+    say(pc.dim("Jev only scores papers, it can't write. Digests will show each paper's"));
+    say(pc.dim("score and abstract, without summary, key contribution or why it matters."));
+    say(pc.dim("The API key is stored in plain text."));
+    say("");
+    typesafeApiKey = await ask("TypeSafe API key", initial.typesafeApiKey, (value) =>
+      value === "" ? "required — Jev needs a TypeSafe API key." : null,
+    );
+  } else {
+    say("");
+    say(pc.dim("Coarse pass screens every paper by title alone (cheap/fast model)."));
+    say(pc.dim("Fine pass scores only what survives, reading title + abstract (stronger model)."));
+    say("");
+    const models = AGENT_MODELS[agent];
+    const [defaultCoarse, defaultFine] =
+      agent === "codex" ? ["gpt-5.6-luna", "gpt-5.6-terra"] : ["haiku", "sonnet"];
+    // The stored model belongs to whichever provider was configured before, so it can only
+    // stay the default while it's still a valid choice for the one just picked.
+    const coarseFallback = models.includes(initial.coarseModel) ? initial.coarseModel : defaultCoarse;
+    const fineFallback = models.includes(initial.fineModel) ? initial.fineModel : defaultFine;
+    coarseModel = await askChoice("Coarse model", models, coarseFallback);
+    fineModel = await askChoice("Fine model", models, fineFallback);
 
-  // ---- Step 5: batch size ----
-  heading(5, "Batch size");
-  say(pc.dim("How many papers go into a single agent call — coarse reads titles only,"));
-  say(pc.dim("fine reads title + abstract, so it uses smaller batches."));
-  say("");
-  const coarseCallSizeRaw = await ask(
-    "Papers per coarse (titles) call",
-    String(initial.coarseCallSize),
-    positiveInteger("Papers per coarse call", { min: 1 }),
-  );
-  const fineCallSizeRaw = await ask(
-    "Papers per fine (title+abstract) call",
-    String(initial.fineCallSize),
-    positiveInteger("Papers per fine call", { min: 1 }),
-  );
-  const coarseCallSize = Number.parseInt(coarseCallSizeRaw, 10);
-  const fineCallSize = Number.parseInt(fineCallSizeRaw, 10);
+    say("");
+    say(pc.dim("Batch size is how many papers go into a single agent call — coarse reads titles"));
+    say(pc.dim("only, fine reads title + abstract, so it uses smaller batches."));
+    say("");
+    const coarseCallSizeRaw = await ask(
+      "Papers per coarse (titles) call",
+      String(initial.coarseCallSize),
+      positiveInteger("Papers per coarse call", { min: 1 }),
+    );
+    const fineCallSizeRaw = await ask(
+      "Papers per fine (title+abstract) call",
+      String(initial.fineCallSize),
+      positiveInteger("Papers per fine call", { min: 1 }),
+    );
+    coarseCallSize = Number.parseInt(coarseCallSizeRaw, 10);
+    fineCallSize = Number.parseInt(fineCallSizeRaw, 10);
+  }
 
-  // ---- Step 6: concurrency ----
-  heading(6, "Concurrency");
+  // ---- Step 5: concurrency ----
+  heading(5, "Concurrency");
   say(pc.dim("How many calls run at once. Higher is faster but uses more"));
   say(pc.dim("system resources on your machine."));
   say("");
   const maxWorkersRaw = await ask("Concurrent calls", String(initial.maxWorkers), positiveInteger("Concurrent calls", { min: 1 }));
   const maxWorkers = Number.parseInt(maxWorkersRaw, 10);
 
-  // ---- Step 7: email delivery ----
-  heading(7, "Email delivery (optional)");
+  // ---- Step 6: email delivery ----
+  heading(6, "Email delivery (optional)");
   say(pc.dim("Use a Gmail app password to email each digest when you run paperino --email."));
   if (initial.senderAddress === "") {
     say(pc.dim("Leave the sender address blank to skip this. The app password is stored in plain text."));
@@ -348,6 +400,54 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     }
   }
 
+  // ---- Step 7: daily run ----
+  heading(7, "Daily run (optional)");
+  let crontab: string | null = null;
+  let unavailable = "there is no crontab command";
+  try {
+    crontab = readCrontab();
+  } catch (err) {
+    unavailable = err instanceof Error ? err.message : String(err);
+  }
+  // Applied only after the final confirmation; null leaves the crontab alone.
+  let schedule: { run: { time: string; days: number[] } | null; remove: string[] } | null = null;
+  let dailyRun = "unchanged";
+  if (crontab === null) {
+    say(pc.yellow(`  Scheduling isn't available: ${unavailable}`));
+  } else {
+    const previous = managedTime(crontab);
+    say(pc.dim("Uses cron: runs are skipped while this machine is off or asleep."));
+    if (await askYesNo("Run paperino automatically after each arXiv announcement?", previous !== null)) {
+      let days: number[] = [];
+      const suggested = [previous, "09:30"].find((time) => time && scheduleDays(time, new Date())) ?? "18:00";
+      const answer = await ask("At what time?", suggested, (value) => {
+        const malformed = validateTime(value);
+        if (malformed) return malformed;
+        const found = scheduleDays(value, new Date());
+        if (found === null) {
+          return "too soon after arXiv's announcement (20:00 US Eastern): the papers may not be available yet — pick an earlier time, or one a few hours later.";
+        }
+        days = found;
+        return null;
+      });
+      const time = answer.padStart(5, "0");
+      const others = unmanagedJobs(crontab);
+      if (others.length > 0) {
+        say(pc.dim("These crontab lines run paperino. Replacing removes all of them:"));
+        for (const line of others) say(`  ${line}`);
+      }
+      if (others.length === 0 || (await askYesNo("Replace with the new schedule?", false))) {
+        schedule = { run: { time, days }, remove: others };
+        dailyRun = `${time}, ${days.map((day) => WEEKDAYS[day]).join(" ")}`;
+      } else {
+        say(pc.dim("  Scheduling skipped."));
+      }
+    } else {
+      schedule = { run: null, remove: [] };
+      dailyRun = unmanagedJobs(crontab).length > 0 ? "disabled (existing paperino lines kept)" : "disabled";
+    }
+  }
+
   // ---- Confirmation before writing anything ----
   say(`\n${pc.bold("Ready to save your config")}`);
   say("");
@@ -355,8 +455,13 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   summaryLine("arXiv categories", arxivCat.join(", "));
   summaryLine("Digest directory", outDir);
   summaryLine("Agent", agent);
-  summaryLine("Coarse model", `${coarseModel} (${coarseCallSize} papers/call)`);
-  summaryLine("Fine model", `${fineModel} (${fineCallSize} papers/call)`);
+  if (agent === "jev") {
+    summaryLine("API key", "configured");
+  } else {
+    summaryLine("Coarse model", `${coarseModel} (${coarseCallSize} papers/call)`);
+    summaryLine("Fine model", `${fineModel} (${fineCallSize} papers/call)`);
+  }
+  summaryLine("Minimum score", String(minScore));
   summaryLine("Concurrency", `${maxWorkers} concurrent calls`);
   if (senderAddress !== "") {
     summaryLine("Email sender", senderAddress);
@@ -365,6 +470,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   } else {
     summaryLine("Email delivery", "disabled");
   }
+  summaryLine("Daily run", dailyRun);
   say("");
   say(pc.dim(`This will be written to ${configPath}`));
   say("");
@@ -379,6 +485,8 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   let rendered = patchConfigureAnswers(source, {
     agent,
+    typesafeApiKey,
+    minScore,
     researchInterests,
     arxivCat,
     outDir,
@@ -421,6 +529,28 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
       "paperino --configure" +
       pc.dim(" to fine-tune it further."),
   );
+
+  if (schedule) {
+    try {
+      const job = schedule.run === null ? null : buildJob({
+        ...schedule.run,
+        email: senderAddress !== "",
+        node: process.execPath,
+        cli: process.argv[1],
+      });
+      // Read again so edits made while the wizard was open are kept.
+      const current = readCrontab();
+      if (current === null) throw new Error("there is no crontab command");
+      const updated = updateCrontab(current, job, schedule.remove);
+      if (updated !== current) writeCrontab(updated);
+      if (job !== null) say(pc.green("✓ Daily run scheduled."));
+      else if (updated !== current) say(pc.green("✓ Daily run removed."));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      say(pc.yellow(`\n  Couldn't update the schedule: ${message}`));
+      say(pc.yellow("  Your config was saved."));
+    }
+  }
 
   say(`\n${pc.bold("A few commands to try:")}`);
   say("");

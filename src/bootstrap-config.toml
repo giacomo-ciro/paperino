@@ -23,7 +23,7 @@ ARXIV_CAT = []
 RESEARCH_INTERESTS = """
 """
 # Papers scoring below this (on the 1-10 scale below) get only a one-line
-# mention in the digest instead of a full summary.
+# mention in the digest instead of a full summary. Jev scores lower: use 5 with it.
 MIN_SCORE = 6
 
 # Where results land. All three paths must be absolute (a leading "~" is fine).
@@ -96,7 +96,10 @@ Papers:
 
 # How paperino calls the scoring agent.
 [RUNTIME]
-AGENT = "claude" # one of: claude, codex
+AGENT = "claude" # one of: claude, codex, jev
+# TypeSafe API key, stored in plain text. Only needed when AGENT is "jev".
+# Jev only scores papers: digests have no written summaries, and [STAGES.*] and CALL_RETRIES are ignored.
+TYPESAFE_API_KEY = ""
 # Absolute path to the claude CLI binary, used for every scoring call.
 # Auto-filled from `which claude` on first run. If that failed, run
 # `which claude` yourself and paste the result here.

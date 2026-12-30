@@ -8,6 +8,7 @@ import { ensureConfig, loadConfig } from "./config.js";
 import { buildDigest } from "./digest.js";
 import { sendDigestEmail } from "./email.js";
 import { fetchRecentPapers } from "./fetch.js";
+import { createJevClient, jevScoring } from "./jev.js";
 import { runConfigure } from "./configure.js";
 import { makeLogger, viewLogs } from "./logger.js";
 import { confirmRun, makePipelineView, makeSilentPipelineView, type PipelineView } from "./progress.js";
@@ -23,7 +24,7 @@ import {
   savePapers,
   writeDigest,
 } from "./store.js";
-import type { Paper } from "./types.js";
+import type { Config, Paper } from "./types.js";
 import { announcementsToProcess } from "./window.js";
 
 const packageVersion = JSON.parse(
@@ -76,6 +77,28 @@ function alreadyDoneProgress(papers: Paper[], stage: "coarse" | "fine"): Scoring
   const passed =
     stage === "coarse" ? papers.filter((p) => p.coarse === 1).length : papers.filter((p) => p.score !== undefined).length;
   return { papersDone: papers.length, papersTotal: papers.length, passed, callsDone: 0, callsTotal: 0, failed: 0 };
+}
+
+interface ScoringStage {
+  name: string;
+  format: "coarse" | "fine";
+  run: (
+    papers: Paper[],
+    onProgress: (progress: ScoringProgress) => void,
+    onCallFailed: (error: string) => void,
+  ) => Promise<void>;
+}
+
+function scoringStages(cfg: Config): ScoringStage[] {
+  if (cfg.agent === "jev") {
+    const client = createJevClient(cfg);
+    return [{ name: "Scoring papers", format: "fine", run: (papers, ...cb) => jevScoring(papers, cfg, client, ...cb) }];
+  }
+  const agent = createAgent(cfg);
+  return [
+    { name: "Coarse filtering", format: "coarse", run: (papers, ...cb) => coarseFilter(papers, cfg, agent, ...cb) },
+    { name: "Fine filtering", format: "fine", run: (papers, ...cb) => fineScoring(papers, cfg, agent, ...cb) },
+  ];
 }
 
 /** Open a file with the OS default handler (`open` on macOS, `xdg-open` on Linux, `start` on Windows). */
@@ -223,7 +246,7 @@ program
         return;
       }
 
-      const agent = createAgent(cfg);
+      const stages = scoringStages(cfg);
 
       const outputPaths: string[] = [];
       let totalFailedCalls = 0;
@@ -240,7 +263,14 @@ program
 
         const view: PipelineView = options.quiet || !process.stderr.isTTY
           ? makeSilentPipelineView()
-          : makePipelineView(label, options.onlyFetch ? ["Fetching papers"] : undefined);
+          : makePipelineView(
+              label,
+              options.onlyFetch
+                ? ["Fetching papers"]
+                : cfg.agent === "jev"
+                  ? ["Fetching papers", "Scoring papers"]
+                  : undefined,
+            );
         let activeStage = "Fetching papers";
 
         try {
@@ -281,47 +311,28 @@ program
             continue;
           }
 
-          activeStage = "Coarse filtering";
-          logger.stageStart(activeStage);
-          const coarseStartedAt = performance.now();
-          let lastCoarse: ScoringProgress | undefined;
-          await coarseFilter(
-            toProcess,
-            cfg,
-            agent,
-            (p) => {
-              lastCoarse = p;
-              view.update(`${activeStage}: ${formatProgress("coarse", p)}`);
-            },
-            (err) => logger.detail(err),
-          );
-          const coarseProgress = lastCoarse ?? alreadyDoneProgress(toProcess, "coarse");
-          const coarseMetrics = formatProgress("coarse", coarseProgress);
-          const coarseDurationMs = performance.now() - coarseStartedAt;
-          view.complete(withRuntime(`Coarse filtering: ${coarseMetrics}`, coarseDurationMs), coarseProgress.failed > 0);
-          logger.stageEnd("Coarse filtering", coarseMetrics);
-          savePapers(cacheFile, papers);
-
-          activeStage = "Fine filtering";
-          logger.stageStart(activeStage);
-          const fineStartedAt = performance.now();
-          let lastFine: ScoringProgress | undefined;
-          await fineScoring(
-            toProcess,
-            cfg,
-            agent,
-            (p) => {
-              lastFine = p;
-              view.update(`${activeStage}: ${formatProgress("fine", p)}`);
-            },
-            (err) => logger.detail(err),
-          );
-          const fineProgress = lastFine ?? alreadyDoneProgress(toProcess, "fine");
-          const fineMetrics = formatProgress("fine", fineProgress);
-          const fineDurationMs = performance.now() - fineStartedAt;
-          view.complete(withRuntime(`Fine filtering: ${fineMetrics}`, fineDurationMs), fineProgress.failed > 0);
-          logger.stageEnd("Fine filtering", fineMetrics);
-          savePapers(cacheFile, papers);
+          let failedCalls = 0;
+          for (const { name, format, run } of stages) {
+            activeStage = name;
+            logger.stageStart(activeStage);
+            const stageStartedAt = performance.now();
+            let lastProgress: ScoringProgress | undefined;
+            await run(
+              toProcess,
+              (p) => {
+                lastProgress = p;
+                view.update(`${activeStage}: ${formatProgress(format, p)}`);
+              },
+              (err) => logger.detail(err),
+            );
+            const progress = lastProgress ?? alreadyDoneProgress(toProcess, format);
+            const metrics = formatProgress(format, progress);
+            const stageDurationMs = performance.now() - stageStartedAt;
+            view.complete(withRuntime(`${name}: ${metrics}`, stageDurationMs), progress.failed > 0);
+            logger.stageEnd(name, metrics);
+            savePapers(cacheFile, papers);
+            failedCalls += progress.failed;
+          }
           view.stop();
 
           // Not a tracked stage in the TUI, but it writes to disk and can fail on its own.
@@ -349,7 +360,6 @@ program
           }
           const totalDurationMs = performance.now() - announcementStartedAt;
           logger.announcementEnd(label, totalDurationMs);
-          const failedCalls = coarseProgress.failed + fineProgress.failed;
           if (failedCalls > 0) {
             totalFailedCalls += failedCalls;
             if (!options.quiet) {

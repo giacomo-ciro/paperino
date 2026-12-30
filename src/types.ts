@@ -33,12 +33,13 @@ export interface EmailConfig {
   appPassword: string;
 }
 
-export type AgentProvider = "claude" | "codex";
+export type AgentProvider = "claude" | "codex" | "jev";
 
 export interface Config {
   agent: AgentProvider;
   claudeBinary: string;
   codexBinary: string;
+  typesafeApiKey?: string; // set only when the agent is jev
   arxivCat: string[];
   researchInterests: string;
   minScore: number;

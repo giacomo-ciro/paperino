@@ -46,7 +46,7 @@ describe("buildDigest", () => {
     const { subject, body } = buildDigest(papers, ANNOUNCED_AT, 6);
 
     expect(subject).toBe("Paperino (Monday, 5 January 2026)");
-    expect(body).toContain("3/4 papers passed the coarse filter, 1 scored ≥ 6.");
+    expect(body).toContain("3/4 papers kept, 1 scored ≥ 6.");
     expect(body).toContain("Title high");
     expect(body).toContain("Score: 9/10");
     expect(body).toContain("Lower-scored papers");
@@ -55,6 +55,16 @@ describe("buildDigest", () => {
     expect(body).toContain("Title unscored");
     expect(body).toContain("(unscored)");
     expect(body).not.toContain("Title dropped");
+  });
+
+  it("omits summary sections when absent", () => {
+    const papers = [paper("x", { coarse: 1, score: 7.8 })];
+    const { body } = buildDigest(papers, ANNOUNCED_AT, 6);
+    expect(body).toContain("Score: 7.8/10");
+    expect(body).toContain("abstract");
+    expect(body).not.toContain("Key contribution");
+    expect(body).not.toContain("Why it matters");
+    expect(body).not.toContain("Score: 7.8/10</b> —");
   });
 
   it("sorts kept papers by score descending", () => {

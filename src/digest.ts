@@ -49,7 +49,7 @@ export function buildDigest(
 
   const parts = [
     heading,
-    `<p style="margin-top:0">${kept.length}/${papers.length} papers passed the coarse filter, ${top.length} scored ≥ ${minScore}.</p>`,
+    `<p style="margin-top:0">${kept.length}/${papers.length} papers kept, ${top.length} scored ≥ ${minScore}.</p>`,
   ];
   for (const p of top) {
     parts.push(card(p));
@@ -111,13 +111,23 @@ function authorBlock(authors: Author[]): string {
 }
 
 function card(p: Paper): string {
+  const score =
+    p.summary === undefined
+      ? `<p><b>Score: ${p.score}/10</b></p>`
+      : `<p><b>Score: ${p.score}/10</b> — ${escapeHtml(p.summary)}</p>`;
+  const keyContribution =
+    p.keyContribution === undefined
+      ? ""
+      : `\n  <p><b>Key contribution:</b> ${escapeHtml(p.keyContribution)}</p>`;
+  const whyItMatters =
+    p.whyItMatters === undefined
+      ? ""
+      : `\n  <p><b>Why it matters:</b> ${escapeHtml(p.whyItMatters)}</p>`;
   return `
 <div style="margin-bottom:28px">
   <h3 style="margin-bottom:4px"><a href="${p.link}">${escapeHtml(p.title)}</a></h3>
   ${authorBlock(p.authors)}
-  <p><b>Score: ${p.score}/10</b> — ${escapeHtml(p.summary ?? "")}</p>
-  <p><b>Key contribution:</b> ${escapeHtml(p.keyContribution ?? "")}</p>
-  <p><b>Why it matters:</b> ${escapeHtml(p.whyItMatters ?? "")}</p>
+  ${score}${keyContribution}${whyItMatters}
   <p><b>Journal/Conference:</b> ${escapeHtml(p.journalRef ?? "n/a")}</p>
   <p><b>Comment:</b> ${escapeHtml(p.comment ?? "n/a")}</p>
   <p style="color:#555;font-size:90%">${escapeHtml(p.abstract ?? "")}</p>

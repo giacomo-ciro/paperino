@@ -12,11 +12,11 @@ export const CONFIG_DIR = join(homedir(), ".paperino");
 export const CONFIG_PATH = join(CONFIG_DIR, "config.toml");
 
 /** The models each provider may be pointed at. Single source of truth for the wizard too. */
-export const AGENT_MODELS: Record<AgentProvider, string[]> = {
+export const AGENT_MODELS: Record<Exclude<AgentProvider, "jev">, string[]> = {
   claude: ["fable", "opus", "sonnet", "haiku"],
   codex: ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"],
 };
-const AGENT_PROVIDERS: AgentProvider[] = ["claude", "codex"];
+export const AGENT_PROVIDERS: AgentProvider[] = ["claude", "codex", "jev"];
 const EMAIL_ADDRESS_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function expandTilde(path: string): string {
@@ -256,7 +256,7 @@ class ConfigErrorCollector {
     const stage = this.table(stages, key, label);
 
     const model = this.nonEmptyString(stage, "MODEL", `${label}.MODEL`);
-    this.oneOf(model, AGENT_MODELS[agent], `${label}.MODEL`);
+    if (agent !== "jev") this.oneOf(model, AGENT_MODELS[agent], `${label}.MODEL`);
 
     const callSize = this.number(stage, "CALL_SIZE", `${label}.CALL_SIZE`);
     this.numberSatisfies(callSize, `${label}.CALL_SIZE`, (n) => n > 0, "must be a positive number");
@@ -307,7 +307,9 @@ export function loadConfig(configPath: string = CONFIG_PATH): Config {
 
   const agentValue = errors.nonEmptyString(runtime, "AGENT", "RUNTIME.AGENT");
   errors.oneOf(agentValue, AGENT_PROVIDERS, "RUNTIME.AGENT");
-  const agent: AgentProvider = agentValue === "codex" ? "codex" : "claude";
+  const agent: AgentProvider = agentValue === "codex" || agentValue === "jev" ? agentValue : "claude";
+  const typesafeApiKey =
+    agent === "jev" ? errors.nonEmptyString(runtime, "TYPESAFE_API_KEY", "RUNTIME.TYPESAFE_API_KEY") : undefined;
 
   const arxivCat = errors.nonEmptyStringArray(research, "ARXIV_CAT", "RESEARCH.ARXIV_CAT");
   errors.arxivCategories(arxivCat, "RESEARCH.ARXIV_CAT");
@@ -353,12 +355,13 @@ export function loadConfig(configPath: string = CONFIG_PATH): Config {
   const codexBinary = errors.nonEmptyString(runtime, "CODEX_BINARY", "RUNTIME.CODEX_BINARY");
   // Only the agent actually in use has to resolve — the other CLI may simply not be installed.
   if (agent === "claude") errors.existingBinary(claudeBinary, "RUNTIME.CLAUDE_BINARY");
-  else errors.existingBinary(codexBinary, "RUNTIME.CODEX_BINARY");
+  else if (agent === "codex") errors.existingBinary(codexBinary, "RUNTIME.CODEX_BINARY");
 
   const config: Config = {
     agent,
     claudeBinary,
     codexBinary,
+    typesafeApiKey,
     callTimeoutMs: callTimeoutSeconds * 1000,
     callRetries,
     arxivCat,
