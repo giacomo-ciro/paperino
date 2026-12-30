@@ -43,7 +43,7 @@ Set it up:
 paperino --configure    # walks you through setup with a few questions
 ```
 
-**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in (≈10–15 min to score 500 papers), or a [TypeSafe](https://typesafe.ai) API key for Jev (under 2 s to score 500 papers in the best case).
+**Requirements:** [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli), installed and signed in (≈10–15 min to score 500 papers), or a [TypeSafe](https://typesafe.ai) API key for Jev (<2 s to score 500 papers).
 
 ## Usage
 
