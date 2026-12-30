@@ -92,5 +92,19 @@ paperino --configure
 
 The setup wizard lets you choose Claude Code, Codex or Jev; for the first two, you also configure a model for each pass. Existing configurations continue to use Claude Code unless you select another agent.
 
+## Development
+```
+pnpm install
+pnpm dev    # rebuilds on every change
+```
+
+In another terminal, from the repo folder:
+```
+alias paperino-dev="HOME=~/Downloads/paperino-test node $PWD/dist/cli.mjs"
+paperino-dev --configure
+```
+
+This keeps the test config and digests in `~/Downloads/paperino-test`, away from your real ones. Scheduling a daily run still edits your real crontab.
+
 ## Acknowledgments
 This tool was initially inspired by [AlessandroMorosini/arxiv-digest](https://github.com/AlessandroMorosini/arxiv-digest). Code-wise, I took inspiration from [kunchenguid/gnhf](https://github.com/kunchenguid/gnhf).
