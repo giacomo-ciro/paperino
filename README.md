@@ -26,7 +26,7 @@ Your chosen agent delivers precise filtering tailored to your exact research pro
 Scanning the results then takes just 5-10 minutes, and you stay up to date with the latest research.
 
 <p align="center">
-  <img src="public/paperino-ui.png" alt="Paperino demo" width="100%">
+  <img src="public/paperino.gif" alt="Paperino fetches 10 arXiv papers and uses Codex to rank them in an HTML digest" width="100%">
 </p>
 
 ## Getting Started
