@@ -40,6 +40,7 @@ export interface Config {
   claudeBinary: string;
   codexBinary: string;
   typesafeApiKey?: string; // set only when the agent is jev
+  jevCallSize: number; // papers per Jev call (config: RUNTIME.JEV_CALL_SIZE)
   arxivCat: string[];
   researchInterests: string;
   minScore: number;

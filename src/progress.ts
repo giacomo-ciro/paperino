@@ -138,7 +138,7 @@ export async function confirmRun(
   if (!onlyFetch) {
     lines.push(summaryLine("Agent", cfg.agent));
     if (cfg.agent === "jev") {
-      lines.push(summaryLine("Model", `${JEV_MODEL} (1 paper per call, ${cfg.coarse.maxWorkers} concurrent calls at most)`));
+      lines.push(summaryLine("Model", `${JEV_MODEL} (${cfg.jevCallSize} papers per call, ${cfg.coarse.maxWorkers} concurrent calls at most)`));
     } else {
       lines.push(
         summaryLine(

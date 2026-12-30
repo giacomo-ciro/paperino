@@ -30,6 +30,7 @@ describe("patchConfigureAnswers", () => {
       fineCallSize: 6,
       maxWorkers: 4,
       typesafeApiKey: "",
+      jevCallSize: 100,
       minScore: 9,
       senderAddress: "",
       recipientAddress: "",
@@ -64,6 +65,7 @@ describe("patchConfigureAnswers", () => {
     const patched = patchConfigureAnswers(readFileSync(templatePath, "utf-8"), {
       agent: "jev",
       typesafeApiKey: "ts-key",
+      jevCallSize: 50,
       minScore: 5,
       researchInterests: "point-cloud reconstruction",
       arxivCat: ["cs.CV"],
@@ -79,7 +81,7 @@ describe("patchConfigureAnswers", () => {
     });
     const config = parse(patched) as Record<string, unknown>;
 
-    expect(config.RUNTIME).toMatchObject({ AGENT: "jev", TYPESAFE_API_KEY: "ts-key" });
+    expect(config.RUNTIME).toMatchObject({ AGENT: "jev", TYPESAFE_API_KEY: "ts-key", JEV_CALL_SIZE: 50 });
   });
 });
 

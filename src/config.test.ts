@@ -25,6 +25,7 @@ const BINARY = process.execPath;
 const VALID_TOML = `
 [RUNTIME]
 AGENT = "claude"
+JEV_CALL_SIZE = 100
 CLAUDE_BINARY = "${BINARY}"
 CODEX_BINARY = "${BINARY}"
 CALL_TIMEOUT_SECONDS = 300
@@ -413,6 +414,15 @@ APP_PASSWORD = "abcdefghijklmnop"
   it("loads jev without a CLI binary, ignoring stage models", () => {
     writeFileSync(configPath, JEV_TOML, "utf-8");
     expect(loadConfig(configPath)).toMatchObject({ agent: "jev", typesafeApiKey: "ts-key" });
+  });
+
+  it("reads the papers per jev call, rejecting anything but a positive whole number", () => {
+    const withCallSize = (value: string) =>
+      writeFileSync(configPath, JEV_TOML.replace("JEV_CALL_SIZE = 100", `JEV_CALL_SIZE = ${value}`), "utf-8");
+    withCallSize("50");
+    expect(loadConfig(configPath).jevCallSize).toBe(50);
+    withCallSize("0.5");
+    expect(() => loadConfig(configPath)).toThrow('"RUNTIME.JEV_CALL_SIZE"');
   });
 
   it("requires an API key for jev", () => {

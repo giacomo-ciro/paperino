@@ -311,6 +311,14 @@ export function loadConfig(configPath: string = CONFIG_PATH): Config {
   const typesafeApiKey =
     agent === "jev" ? errors.nonEmptyString(runtime, "TYPESAFE_API_KEY", "RUNTIME.TYPESAFE_API_KEY") : undefined;
 
+  const jevCallSize = errors.number(runtime, "JEV_CALL_SIZE", "RUNTIME.JEV_CALL_SIZE");
+  errors.numberSatisfies(
+    jevCallSize,
+    "RUNTIME.JEV_CALL_SIZE",
+    (n) => Number.isInteger(n) && n > 0,
+    "must be a positive whole number",
+  );
+
   const arxivCat = errors.nonEmptyStringArray(research, "ARXIV_CAT", "RESEARCH.ARXIV_CAT");
   errors.arxivCategories(arxivCat, "RESEARCH.ARXIV_CAT");
 
@@ -362,6 +370,7 @@ export function loadConfig(configPath: string = CONFIG_PATH): Config {
     claudeBinary,
     codexBinary,
     typesafeApiKey,
+    jevCallSize,
     callTimeoutMs: callTimeoutSeconds * 1000,
     callRetries,
     arxivCat,

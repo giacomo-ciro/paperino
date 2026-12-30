@@ -83,7 +83,7 @@ Paperino is minimal, built to work efficiently. It follows a 3-step process:
 2. **Coarse filtering:** Your configured agent receives your research context and a batch of titles per call (default 20), and outputs a binary relevant/not-relevant judgment. This step is kept coarse: papers are marked as potentially relevant when the agent is unsure.
 3. **Fine filtering:** The agent receives a smaller batch of title+abstract pairs per call and scores each paper on a scale of 1-10. Papers scoring above 6 get a full summary in the HTML digest; the rest get a one-line mention.
 
-With Jev, a single scoring pass over title and abstract replaces steps 2 and 3. Its digests have no written summaries, and the threshold defaults to 5 because Jev scores lower.
+With Jev, a single scoring pass over title and abstract replaces steps 2 and 3. Its digests have no written summaries, and the threshold defaults to 5 because Jev scores lower. Each call scores up to 100 papers, each judged independently of the others.
 
 All aforementioned parameters are configurable (what model to use, papers per call, max papers, threshold score etc.):
 ```

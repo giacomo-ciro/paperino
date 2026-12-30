@@ -100,6 +100,9 @@ AGENT = "claude" # one of: claude, codex, jev
 # TypeSafe API key, stored in plain text. Only needed when AGENT is "jev".
 # Jev only scores papers: digests have no written summaries, and [STAGES.*] and CALL_RETRIES are ignored.
 TYPESAFE_API_KEY = ""
+# Papers per Jev call. Each is scored independently, so this changes speed, not scores.
+# Jev fits about 130; bigger calls are split automatically.
+JEV_CALL_SIZE = 100
 # Absolute path to the claude CLI binary, used for every scoring call.
 # Auto-filled from `which claude` on first run. If that failed, run
 # `which claude` yourself and paste the result here.

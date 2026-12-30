@@ -30,6 +30,7 @@ const baseConfig: Config = {
   logFile: "/tmp/out/paperino.log",
   callTimeoutMs: 1000,
   callRetries: 1,
+  jevCallSize: 100,
   coarse: {
     model: "haiku",
     callSize: 20,

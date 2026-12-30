@@ -104,6 +104,7 @@ function heading(step: number, text: string): void {
 interface Answers {
   agent: AgentProvider;
   typesafeApiKey: string;
+  jevCallSize: number;
   minScore: number;
   researchInterests: string;
   arxivCat: string[];
@@ -142,6 +143,7 @@ export function patchConfigureAnswers(source: string, answers: Answers): string 
   const replacements: Array<[string, string, string | number | string[]]> = [
     ["RUNTIME", "AGENT", answers.agent],
     ["RUNTIME", "TYPESAFE_API_KEY", answers.typesafeApiKey],
+    ["RUNTIME", "JEV_CALL_SIZE", answers.jevCallSize],
     ["RESEARCH", "ARXIV_CAT", answers.arxivCat],
     ["RESEARCH", "RESEARCH_INTERESTS", answers.researchInterests],
     ["RESEARCH", "MIN_SCORE", answers.minScore],
@@ -199,6 +201,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   const initial = {
     agent: AGENT_PROVIDERS.find((provider) => provider === storedAgent) ?? "claude",
     typesafeApiKey: stringValue(runtime, "TYPESAFE_API_KEY", ""),
+    jevCallSize: numberValue(runtime, "JEV_CALL_SIZE", numberValue(templateRuntime, "JEV_CALL_SIZE", 100)),
     minScore: numberValue(research, "MIN_SCORE", numberValue(templateResearch, "MIN_SCORE", 6)),
     researchInterests: stringValue(research, "RESEARCH_INTERESTS", stringValue(templateResearch, "RESEARCH_INTERESTS", "")),
     arxivCat: stringArrayValue(research, "ARXIV_CAT", stringArrayValue(templateResearch, "ARXIV_CAT", [])),
@@ -300,7 +303,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   const agent = await askChoice("Agent", AGENT_PROVIDERS, initial.agent);
   const minScore = minScoreFor(agent, initial.agent, initial.minScore);
   let typesafeApiKey = initial.typesafeApiKey;
-  let { coarseModel, fineModel, coarseCallSize, fineCallSize } = initial;
+  let { jevCallSize, coarseModel, fineModel, coarseCallSize, fineCallSize } = initial;
   if (agent === "jev") {
     say("");
     say(pc.dim("Jev only scores papers, it can't write. Digests will show each paper's"));
@@ -310,6 +313,16 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     typesafeApiKey = await ask("TypeSafe API key", initial.typesafeApiKey, (value) =>
       value === "" ? "required — Jev needs a TypeSafe API key." : null,
     );
+    say("");
+    say(pc.dim("Each call scores many papers in parallel. Every paper is judged on its own,"));
+    say(pc.dim("so this changes speed, not scores. About 130 fit; bigger calls are split."));
+    say("");
+    const jevCallSizeRaw = await ask(
+      "Papers per call",
+      String(initial.jevCallSize),
+      positiveInteger("Papers per call", { min: 1 }),
+    );
+    jevCallSize = Number.parseInt(jevCallSizeRaw, 10);
   } else {
     say("");
     say(pc.dim("Coarse pass screens every paper by title alone (cheap/fast model)."));
@@ -459,6 +472,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   summaryLine("Agent", agent);
   if (agent === "jev") {
     summaryLine("API key", "configured");
+    summaryLine("Papers per call", String(jevCallSize));
   } else {
     summaryLine("Coarse model", `${coarseModel} (${coarseCallSize} papers/call)`);
     summaryLine("Fine model", `${fineModel} (${fineCallSize} papers/call)`);
@@ -488,6 +502,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
   let rendered = patchConfigureAnswers(source, {
     agent,
     typesafeApiKey,
+    jevCallSize,
     minScore,
     researchInterests,
     arxivCat,
