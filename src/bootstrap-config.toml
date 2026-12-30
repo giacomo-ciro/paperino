@@ -101,7 +101,7 @@ AGENT = "claude" # one of: claude, codex, jev
 # Jev only scores papers: digests have no written summaries, and [STAGES.*] and CALL_RETRIES are ignored.
 TYPESAFE_API_KEY = ""
 # Papers per Jev call. Each is scored independently, so this changes speed, not scores.
-# Jev fits about 130; bigger calls are split automatically.
+# A call with too many papers for Jev (about 130) is iteratively split in half until accepted.
 JEV_CALL_SIZE = 100
 # Absolute path to the claude CLI binary, used for every scoring call.
 # Auto-filled from `which claude` on first run. If that failed, run

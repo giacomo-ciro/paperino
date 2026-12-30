@@ -315,7 +315,8 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     );
     say("");
     say(pc.dim("Each call scores many papers in parallel. Every paper is judged on its own,"));
-    say(pc.dim("so this changes speed, not scores. About 130 fit; bigger calls are split."));
+    say(pc.dim("so this changes speed, not scores. If a call has too many papers for Jev"));
+    say(pc.dim("(about 130), it is iteratively split in half until accepted."));
     say("");
     const jevCallSizeRaw = await ask(
       "Papers per call",
@@ -358,8 +359,12 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   // ---- Step 5: concurrency ----
   heading(5, "Concurrency");
-  say(pc.dim("How many calls run at once. Higher is faster but uses more"));
-  say(pc.dim("system resources on your machine."));
+  if (agent === "jev") {
+    say(pc.dim("How many calls run at once. Too many can hit TypeSafe's rate limit."));
+  } else {
+    say(pc.dim("How many calls run at once. Higher is faster but uses more"));
+    say(pc.dim("system resources on your machine."));
+  }
   say("");
   const maxWorkersRaw = await ask("Concurrent calls", String(initial.maxWorkers), positiveInteger("Concurrent calls", { min: 1 }));
   const maxWorkers = Number.parseInt(maxWorkersRaw, 10);

@@ -27,7 +27,12 @@ export function createJevClient(cfg: Config, fetch?: TypeSafeClientConfig["fetch
  * Rate papers 0..4 in one call, in order. Each paper is its own question, which Jev answers
  * without seeing the others. A call over the token limit is split in half.
  */
-async function rate(papers: Paper[], project: string, client: TypeSafeClient): Promise<(number | undefined)[]> {
+async function rate(
+  papers: Paper[],
+  project: string,
+  client: TypeSafeClient,
+  onSplit: (size: number) => void,
+): Promise<(number | undefined)[]> {
   try {
     const { answers } = await client.systemOne({
       state: { project },
@@ -48,10 +53,11 @@ async function rate(papers: Paper[], project: string, client: TypeSafeClient): P
   } catch (err) {
     const tooLong = err instanceof BadRequestError && err.message.includes("max_tokens_exceeded");
     if (!tooLong || papers.length === 1) throw err;
+    onSplit(papers.length);
     const half = Math.ceil(papers.length / 2);
     return [
-      ...(await rate(papers.slice(0, half), project, client)),
-      ...(await rate(papers.slice(half), project, client)),
+      ...(await rate(papers.slice(0, half), project, client, onSplit)),
+      ...(await rate(papers.slice(half), project, client, onSplit)),
     ];
   }
 }
@@ -81,7 +87,9 @@ export async function jevScoring(
     for (const [index, call] of queue) {
       let unscored = call.length;
       try {
-        const levels = await rate(call, cfg.researchInterests, client);
+        const levels = await rate(call, cfg.researchInterests, client, (size) =>
+          onCallFailed?.(`call ${index + 1}/${calls.length} too big for Jev (${size} papers), splitting in half`),
+        );
         for (const [i, p] of call.entries()) {
           const level = levels[i];
           if (level === undefined || !Number.isFinite(level)) continue;

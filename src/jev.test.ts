@@ -105,17 +105,30 @@ describe("jevScoring", () => {
     expect(papers.every((p) => p.score === 10)).toBe(true);
   });
 
-  it("splits a call that exceeds Jev's token limit, keeping scores with their papers", async () => {
+  it("splits a call that exceeds Jev's token limit, logging each split", async () => {
     const papers = [0, 1, 2, 3, 4].map((level) => paper(String(level)));
-    const failures: string[] = [];
+    const logged: string[] = [];
+    let lastProgress: ScoringProgress | undefined;
     const fetch = fakeFetch((titles) =>
       titles.length > 2 ? tooLong() : titles.map((t) => Number(t.split(" ")[1])),
     );
 
-    await jevScoring(papers, baseConfig, createJevClient(baseConfig, fetch), undefined, (e) => failures.push(e));
+    await jevScoring(
+      papers,
+      baseConfig,
+      createJevClient(baseConfig, fetch),
+      (p) => {
+        lastProgress = p;
+      },
+      (e) => logged.push(e),
+    );
 
     expect(papers.map((p) => p.score)).toEqual([1, 3.3, 5.5, 7.8, 10]);
-    expect(failures).toEqual([]);
+    expect(logged).toEqual([
+      "call 1/1 too big for Jev (5 papers), splitting in half",
+      "call 1/1 too big for Jev (3 papers), splitting in half",
+    ]);
+    expect(lastProgress?.failed).toBe(0);
   });
 
   it("leaves a paper unscored when it exceeds the token limit on its own", async () => {
