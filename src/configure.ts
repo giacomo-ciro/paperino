@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import select from "@inquirer/select";
 import pc from "picocolors";
 import { parse } from "smol-toml";
 import { ARXIV_CATEGORY_CODES } from "./arxiv-categories.js";
@@ -215,7 +216,8 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     recipientAddress: stringValue(existingEmail, "RECIPIENT_ADDRESS", stringValue(templateEmail, "RECIPIENT_ADDRESS", "")),
     appPassword: stringValue(existingEmail, "APP_PASSWORD", stringValue(templateEmail, "APP_PASSWORD", "")),
   };
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const openPrompt = () => createInterface({ input: process.stdin, output: process.stdout });
+  let rl = openPrompt();
 
   async function ask(question: string, fallback: string, validate?: Validator): Promise<string> {
     const hint = fallback ? ` (${pc.reset(fallback)})` : "";
@@ -228,16 +230,16 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
     }
   }
 
-  async function askChoice(question: string, choices: string[], fallback: string): Promise<string> {
-    const list = choices.map((c) => (c === fallback ? pc.reset(c) : pc.dim(c))).join(pc.dim(" / "));
-    for (;;) {
-      const answer = (
-        await rl.question(`${pc.cyan("›")} ${pc.dim(question)} ${pc.dim("[")}${list}${pc.dim("]")} `)
-      ).trim();
-      const value = answer === "" ? fallback : answer;
-      if (choices.includes(value)) return value;
-      say(pc.yellow(`  must be one of: ${choices.join(", ")}`));
-    }
+  async function askChoice<T extends string>(question: string, choices: T[], fallback: T): Promise<T> {
+    rl.close(); // two prompts can't read the keyboard at once
+    const value = await select({
+      message: pc.dim(question),
+      choices: choices.map((choice) => ({ value: choice })),
+      default: fallback,
+      theme: { prefix: pc.cyan("›") },
+    });
+    rl = openPrompt();
+    return value;
   }
 
   async function askYesNo(question: string, fallback: boolean): Promise<boolean> {
@@ -295,7 +297,7 @@ export async function runConfigure(configPath: string = CONFIG_PATH): Promise<vo
 
   // ---- Step 4: agent and models ----
   heading(4, "Agent and models");
-  const agent = await askChoice("Agent", AGENT_PROVIDERS, initial.agent) as AgentProvider;
+  const agent = await askChoice("Agent", AGENT_PROVIDERS, initial.agent);
   const minScore = minScoreFor(agent, initial.agent, initial.minScore);
   let typesafeApiKey = initial.typesafeApiKey;
   let { coarseModel, fineModel, coarseCallSize, fineCallSize } = initial;

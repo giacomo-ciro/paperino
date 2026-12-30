@@ -22,6 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@inquirer/select": "^4.4.2",
     "@typesafe-ai/sdk": "^0.7.0",
     "cli-spinners": "^3.4.0",
     "commander": "^15.0.0",
